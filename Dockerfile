@@ -33,7 +33,8 @@ RUN set -eu; \
 # licence text (MIT/BSD require the notice to travel with binaries).
 RUN set -eu; \
     go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . ./cmd/... > /tmp/modules; \
-    sort -u /tmp/modules | while read -r path dir; do \
+    sort -u /tmp/modules > /tmp/modules.sorted; \
+    while read -r path dir; do \
       [ -n "$dir" ] || continue; \
       for file in "$dir"/LICENSE* "$dir"/COPYING* "$dir"/NOTICE* "$dir"/PATENTS*; do \
         if [ -f "$file" ]; then \
@@ -41,7 +42,7 @@ RUN set -eu; \
           cp "$file" "/out/licenses/$path/"; \
         fi; \
       done; \
-    done
+    done < /tmp/modules.sorted
 
 # Static binaries only: no shell, no package manager, no root.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
