@@ -44,15 +44,21 @@ You need Docker Engine or Docker Desktop with the Compose plugin (`docker compos
 
 5. **Open <http://127.0.0.1:8080>.** The page loads at once; images appear when the bridge has connected and the recorder has answered. `docker compose ps` shows `healthy` once a recent snapshot has arrived. Follow progress with `docker compose logs -f`.
 
-The private files stay on your computer, so the container can be stopped, restarted or rebuilt without entering anything again. After editing a file, run `docker compose restart` (use `docker compose up -d --force-recreate` if the change is not picked up). Stop with `docker compose stop`; `docker compose down` removes the container.
+The private files stay on your computer, so the container can be stopped, restarted or rebuilt without entering anything again. After editing or replacing a file, run `docker compose restart`; on Linux it re-reads the files. If your Docker setup keeps serving the old content, use `docker compose up -d --force-recreate`. Stop with `docker compose stop`; `docker compose down` removes the container.
 
 Optional settings go in a git-ignored `.env` file next to `compose.yaml`, or in the shell:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CAMERA_BIND` | `127.0.0.1` | Address the viewer port is published on. See "Viewing from other computers". |
-| `CAMERA_PORT` | `8080` | Published port. |
+| `CAMERA_PORT` | `8080` | Published port. Change it if another program already uses 8080. |
 | `CAMERA_UID`, `CAMERA_GID` | `65532` | User the container runs as. See "File permissions". |
+
+### If the first start fails
+
+- **`invalid mount config for type "bind": bind source path does not exist: …/private/bridge.json`** (or `viewer.json`): a private file is missing. Nothing was started and Docker does not create the file for you. Repeat steps 1 and 2.
+- **`… failed to bind host port for 127.0.0.1:8080:…: address already in use`**: another program on this computer already uses port 8080. Put `CAMERA_PORT=8081` in `.env`, run `docker compose up -d` again and open <http://127.0.0.1:8081>. This is the wording of Docker Engine 28; other versions may say `port is already allocated`.
+- **`permission denied`** or **`HALTED: …`** in the logs, or an `unhealthy` container: see "File permissions" and "What the container does".
 
 ## Private configuration
 
@@ -150,7 +156,9 @@ The bridge uses the SmartPSS profile, device Type 1 authentication and no port p
 ## Limitations
 
 - No QR importer or web setup; the recorder serial, login and cloud application identity must be supplied as private JSON. Legitimate provisioning of the cloud application identity is not verified.
-- Tested with synthetic fixtures and stand-ins only: the bridge's exit statuses, and the supervisor's start, restart, halt and shutdown behaviour. The real viewer and supervisor binaries also ran together against a fake recorder (snapshots with trailing padding, a rejected login, an offline recorder, an empty configuration template, a missing file). The `Dockerfile` and `compose.yaml` were checked by running their build steps natively, not by building an image, and nothing has been run against a real recorder or the vendor cloud.
+- Tested with synthetic fixtures and stand-ins only. Unit tests cover the bridge's exit statuses and the supervisor's start, restart, halt and shutdown behaviour. The real viewer and supervisor binaries also ran together against a fake recorder (snapshots with trailing padding, a rejected login, an offline recorder, an empty configuration template, a missing file).
+- The image and Compose file were built and run with real Docker in a one-off check on GitHub-hosted Ubuntu 24.04 runners (linux/amd64 and linux/arm64; Docker Engine 28.0.4, Compose 2.38.2) using synthetic credentials: 129 checks passed on each. They covered the build, the hardening settings, which ports are reachable, the missing-file and busy-port errors, restart and shutdown, and that the test password appears nowhere in the image, logs, `docker inspect`, `docker top` or any process's arguments or environment. The healthy path used a stand-in for the bridge, because the real one needs a recorder and the vendor cloud; the real bridge ran only with invalid configurations (empty, the unedited template, missing fields, malformed JSON), which it rejects before any network access. The check scripts are not part of this repository. Nothing has been run against a real recorder or the vendor cloud, and Docker Desktop for macOS and Windows was not tested.
+- `go test ./...` passes and `go test -race ./cmd/...` is clean, but `go test -race ./core/` reports data races in the imported test `TestHandshakeLocalChannelPromptAndSnapshotted`. They are in the source as imported (checked at the import commit) and were not changed here. The test restores package-level timeouts and calls `Tunnel.reset()` while a background step is still running; whether the same overlap can occur in production was not analysed.
 - Peer-to-peer connectivity through Docker's network address translation has not been verified.
 - No image is published; build it locally.
 
