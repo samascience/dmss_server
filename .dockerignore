@@ -1,8 +1,10 @@
 # Everything private or irrelevant to the build stays out of the build context.
 # The private runtime files are never part of the image: Compose mounts them.
 .git
+.github
 .gitignore
 .dockerignore
+ci
 **/.env
 **/.env.*
 **/private
