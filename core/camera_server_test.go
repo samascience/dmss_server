@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"dh-fwd/internal/exitcode"
 )
 
 // Protocol regression tests use only synthetic identities and local peers.
@@ -55,7 +57,7 @@ func TestPrivateCloudLoginRejected(t *testing.T) {
 	input := `{"serial":"RECORDER_TEST","username":"fixture-user","password":"fixture-password","cloud_username":"fixture-app","cloud_user_key":"fixture-app-key"}`
 	var status bytes.Buffer
 	err := runCameraBridge(nil, strings.NewReader(input), &status)
-	if err == nil || !strings.Contains(err.Error(), "authentication rejected") {
+	if err == nil || !strings.Contains(err.Error(), "authentication rejected") || exitStatus(err) != exitcode.Auth {
 		t.Fatal("expected a terminal authentication error")
 	}
 	for _, private := range []string{"RECORDER_TEST", "fixture-"} {
@@ -98,7 +100,7 @@ func TestCameraBridgeRejectsInvalidInputBeforeConnecting(t *testing.T) {
 		}
 		var status bytes.Buffer
 		err = runCameraBridge(nil, bytes.NewReader(raw), &status)
-		if err == nil || strings.Contains(err.Error(), private) || status.Len() != 0 {
+		if err == nil || strings.Contains(err.Error(), private) || status.Len() != 0 || exitStatus(err) != exitcode.Config {
 			t.Fatal("invalid configuration must fail privately before connection")
 		}
 	}
@@ -107,7 +109,45 @@ func TestCameraBridgeRejectsInvalidInputBeforeConnecting(t *testing.T) {
 			t.Fatal("unexpected response to malformed input")
 		}
 	}
-	if err := runCameraBridge([]string{private}, nil, nil); err == nil || strings.Contains(err.Error(), private) {
+	if err := runCameraBridge([]string{private}, nil, nil); err == nil || strings.Contains(err.Error(), private) || exitStatus(err) != exitcode.Config {
 		t.Fatal("arguments must be rejected without echoing them")
+	}
+}
+
+// The supervisor decides whether to restart the bridge from its exit status.
+func TestCameraBridgeExitStatus(t *testing.T) {
+	const input = `{"serial":"RECORDER_TEST","username":"fixture-user","password":"fixture-password","cloud_username":"fixture-app","cloud_user_key":"fixture-app-key"}`
+	for _, tc := range []struct {
+		name, lookup string
+		want         int
+	}{
+		{"cloud login forbidden", "HTTP/1.1 403 Forbidden\r\n\r\n", exitcode.Auth},
+		{"cloud login unauthorized", "HTTP/1.1 401 Unauthorized\r\n\r\n", exitcode.Auth},
+		{"recorder unknown to the cloud", "HTTP/1.1 404 Not Found\r\n\r\n", exitcode.NotFound},
+		{"lookup without a server address", "HTTP/1.1 200 OK\r\n\r\n", exitcode.Retry},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := newDHTestPeer(t)
+			base := smartpssProfile
+			previousKey, previousIV := devInfoKey, devInfoIV
+			smartpssProfile = localProfile(peer, base)
+			t.Cleanup(func() {
+				smartpssProfile = base
+				devInfoKey, devInfoIV = previousKey, previousIV
+			})
+			peer.setRespFn(func(raw string) (string, bool) {
+				return tc.lookup, strings.Contains(raw, "/online/p2psrv/")
+			})
+			var status bytes.Buffer
+			err := runCameraBridge(nil, strings.NewReader(input), &status)
+			if err == nil || exitStatus(err) != tc.want {
+				t.Fatalf("exit status = %d (%v), want %d", exitStatus(err), err, tc.want)
+			}
+			for _, private := range []string{"RECORDER_TEST", "fixture-"} {
+				if strings.Contains(status.String()+err.Error(), private) {
+					t.Fatal("private details in bridge status")
+				}
+			}
+		})
 	}
 }

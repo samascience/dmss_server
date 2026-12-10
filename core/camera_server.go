@@ -10,7 +10,29 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"dh-fwd/internal/exitcode"
 )
+
+// statusError carries the process exit status that tells a supervisor whether
+// restarting the bridge can help.
+type statusError struct {
+	status int
+	err    error
+}
+
+func (e *statusError) Error() string { return e.err.Error() }
+func (e *statusError) Unwrap() error { return e.err }
+
+func withStatus(status int, err error) error { return &statusError{status, err} }
+
+func exitStatus(err error) int {
+	var s *statusError
+	if errors.As(err, &s) {
+		return s.status
+	}
+	return exitcode.Failure
+}
 
 type privateConfig struct {
 	Serial    string `json:"serial"`
@@ -64,11 +86,11 @@ func (c privateConfig) cameraTunnel() *Tunnel {
 
 func runCameraBridge(args []string, input io.Reader, status io.Writer) error {
 	if len(args) != 0 {
-		return errors.New("this bridge takes private JSON on stdin, not command-line arguments")
+		return withStatus(exitcode.Config, errors.New("this bridge takes private JSON on stdin, not command-line arguments"))
 	}
 	config, err := readPrivateConfig(input)
 	if err != nil {
-		return err
+		return withStatus(exitcode.Config, err)
 	}
 	devInfoKey, devInfoIV = config.DeviceKey, config.DeviceIV
 	t := config.cameraTunnel()
@@ -79,11 +101,11 @@ func runCameraBridge(args []string, input io.Reader, status io.Writer) error {
 		case err == nil:
 			return nil
 		case isAuthError(err) || strings.Contains(err.Error(), "code=401"):
-			return errors.New("bridge authentication rejected; check private configuration before restarting")
+			return withStatus(exitcode.Auth, errors.New("bridge authentication rejected; check private configuration before restarting"))
 		case errors.Is(err, errDeviceNotFound):
-			return errors.New("recorder not found")
+			return withStatus(exitcode.NotFound, errors.New("recorder not found"))
 		case !t.hasServed:
-			return errors.New("bridge did not start; check cloud provisioning, connectivity and the local port")
+			return withStatus(exitcode.Retry, errors.New("bridge did not start; check cloud provisioning, connectivity and the local port"))
 		default:
 			fmt.Fprintln(status, "Bridge disconnected; retrying in 5 seconds")
 			time.Sleep(5 * time.Second)
@@ -95,6 +117,6 @@ func runCameraBridge(args []string, input io.Reader, status io.Writer) error {
 func Execute() {
 	if err := runCameraBridge(os.Args[1:], os.Stdin, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
 }

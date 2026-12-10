@@ -1,0 +1,17 @@
+# Everything private or irrelevant to the build stays out of the build context.
+# The private runtime files are never part of the image: Compose mounts them.
+.git
+.gitignore
+.dockerignore
+**/.env
+**/.env.*
+**/private
+**/bridge.json
+**/viewer.json
+**/*.log
+**/*.exe
+bin
+*.md
+examples
+Dockerfile
+compose.yaml
