@@ -1,0 +1,53 @@
+# DMSS camera server: authenticated recorder bridge + four-camera viewer.
+# Quick start and security notes: README.md, "Run with Docker".
+#
+#   mkdir -m 700 private
+#   cp examples/bridge.example.json private/bridge.json   # fill in, see README
+#   cp examples/viewer.example.json private/viewer.json   # fill in, see README
+#   chmod 644 private/*.json
+#   docker compose up --build
+#   open http://127.0.0.1:8080
+#
+# Optional settings, from the shell or from a git-ignored .env file:
+#   CAMERA_BIND  address the viewer port is published on (default 127.0.0.1)
+#   CAMERA_PORT  published port                          (default 8080)
+#   CAMERA_UID / CAMERA_GID  user the container runs as  (default 65532)
+
+name: dmss-camera-server
+
+services:
+  camera-server:
+    build: .
+    restart: unless-stopped
+    user: "${CAMERA_UID:-65532}:${CAMERA_GID:-65532}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # The viewer has no login: anyone who can reach this port sees the
+      # cameras and can change the capture rate. The default publishes it on
+      # this computer only. CAMERA_BIND=<this computer's LAN address> is the
+      # explicit opt-in to trusted-LAN viewing (see README). The recorder
+      # forward (18080) is never published.
+      - "${CAMERA_BIND:-127.0.0.1}:${CAMERA_PORT:-8080}:8080"
+    secrets:
+      - bridge_config
+      - viewer_config
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+# Private runtime files, mounted at /run/secrets/<name>. They are never copied
+# into the image and are not in Git (see .gitignore).
+secrets:
+  bridge_config:
+    file: ./private/bridge.json
+  viewer_config:
+    file: ./private/viewer.json

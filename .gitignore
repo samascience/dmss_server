@@ -1,0 +1,10 @@
+/bin/
+/dh-fwd
+/camera-web
+*.exe
+*.log
+.env
+.env.*
+/private/
+/bridge.json
+/viewer.json

@@ -1,0 +1,11 @@
+# Test-only override used by ci/validate.sh: the real image, supervisor and
+# viewer, with a stand-in for the bridge (a static binary built on the runner)
+# so that no recorder or vendor cloud is needed. Nothing else is changed.
+services:
+  camera-server:
+    command: ["-bridge", "/usr/local/bin/fakebridge"]
+    volumes:
+      - type: bind
+        source: ${FAKEBRIDGE_BIN:?path of the stand-in bridge binary}
+        target: /usr/local/bin/fakebridge
+        read_only: true

@@ -1,0 +1,36 @@
+# Runs ci/validate.sh against a real Docker engine on Linux amd64 and arm64, with
+# synthetic credentials and a stand-in bridge. Manual only: start it from the
+# Actions tab, or with `gh workflow run docker-validation.yml`.
+name: docker-validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          uname -srm
+          docker version
+          docker compose version
+          docker buildx version
+
+      - name: Validate the image and the Compose flow
+        env:
+          DMSS_CI_VALIDATE: "yes"
+        run: bash ci/validate.sh
